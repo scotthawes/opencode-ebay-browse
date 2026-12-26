@@ -1,0 +1,15 @@
+{
+  "name": "opencode-ebay-browse",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Read-only eBay UK Browse API plugin and CLI for OpenCode",
+  "exports": {
+    ".": "./plugin.js"
+  },
+  "scripts": {
+    "test": "bun test",
+    "status": "bun scripts/ebay-browse.mjs status",
+    "auth": "sh scripts/ebay-browse-auth.sh"
+  }
+}

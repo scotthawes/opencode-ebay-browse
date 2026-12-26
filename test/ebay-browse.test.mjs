@@ -1,0 +1,111 @@
+import { test, expect } from "bun:test";
+import { ebaySearch, ebayGetItem, ebayStatus } from "../lib/ebay-browse.mjs";
+
+process.env.EBAY_CLIENT_ID = "dummy-client";
+process.env.EBAY_CLIENT_SECRET = "dummy-secret";
+
+const calls = [];
+
+globalThis.fetch = async (url, init = {}) => {
+  const target = String(url);
+  calls.push({
+    url: target,
+    method: init.method || "GET",
+    body: init.body ? String(init.body) : null,
+  });
+
+  if (target.includes("/identity/v1/oauth2/token")) {
+    expect(init.method).toBe("POST");
+    expect(String(init.headers.Authorization)).toMatch(/^Basic /);
+    expect(String(init.body)).toContain("grant_type=client_credentials");
+    return new Response(JSON.stringify({ access_token: "fake-token", expires_in: 7200 }), {
+      status: 200,
+    });
+  }
+
+  if (target.includes("/item_summary/search")) {
+    expect(init.headers["X-EBAY-C-MARKETPLACE-ID"]).toBe("EBAY_GB");
+    expect(target).toContain("itemLocationCountry%3AGB");
+    return new Response(
+      JSON.stringify({
+        total: 2,
+        itemSummaries: [
+          {
+            itemId: "v1|111|0",
+            title: "Test Mini PC",
+            itemWebUrl: "https://www.ebay.co.uk/itm/111",
+            price: { value: 200, currency: "GBP" },
+            shippingOptions: [
+              { shippingCost: { value: 5, currency: "GBP" }, type: "STANDARD" },
+            ],
+            buyingOptions: ["AUCTION"],
+            bidCount: 4,
+            itemEndDate: new Date(Date.now() + 3_600_000).toISOString(),
+            condition: "Used",
+            itemLocation: { postalCode: "SW1", country: "GB" },
+            seller: { username: "seller1", feedbackPercentage: "99.5", feedbackScore: 100 },
+          },
+          {
+            itemId: "v1|222|0",
+            title: "Just over budget after postage",
+            itemWebUrl: "https://www.ebay.co.uk/itm/222",
+            price: { value: 249, currency: "GBP" },
+            shippingOptions: [
+              { shippingCost: { value: 6, currency: "GBP" }, type: "STANDARD" },
+            ],
+            buyingOptions: ["FIXED_PRICE"],
+            itemEndDate: null,
+            condition: "Used",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
+  }
+
+  if (target.includes("/item/")) {
+    return new Response(
+      JSON.stringify({
+        itemId: "v1|111|0",
+        title: "Test Mini PC",
+        description: "<p>PSU included</p>",
+        localizedAspects: [{ name: "Processor", value: "i7-8700T" }],
+        price: { value: 200, currency: "GBP" },
+      }),
+      { status: 200 },
+    );
+  }
+
+  return new Response("not found", { status: 404 });
+};
+
+test("status, search normalization and item lookup", async () => {
+  const status = await ebayStatus();
+  expect(status.ok).toBe(true);
+  expect(status.credentialsSource).toBe("environment");
+  expect(status.tokenExpiresInSeconds).toBeGreaterThan(0);
+
+  const search = await ebaySearch({
+    query: "mini pc",
+    max_price: 250,
+    max_total: 250,
+    buying_options: "both",
+    sort: "endingSoonest",
+    limit: 10,
+  });
+
+  expect(search.apiReturned).toBe(2);
+  expect(search.returned).toBe(1);
+  expect(search.items[0].allIn).toEqual({ value: 205, currency: "GBP" });
+  expect(search.items[0].bidCount).toBe(4);
+  expect(search.filter).toContain("price:[0..250]");
+  expect(search.filter).toContain("buyingOptions:{AUCTION|FIXED_PRICE|BEST_OFFER}");
+
+  const item = await ebayGetItem("v1|111|0");
+  expect(item.descriptionText).toBe("PSU included");
+  expect(item.itemSpecifics).toEqual([{ name: "Processor", value: "i7-8700T" }]);
+
+  // One token request was cached for the search and item calls.
+  expect(calls.filter((call) => call.url.includes("/oauth2/token"))).toHaveLength(1);
+  expect(calls.filter((call) => call.url.includes("/item_summary/search"))).toHaveLength(1);
+});
