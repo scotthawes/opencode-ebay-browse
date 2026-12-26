@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>opencode-ebay-browse — eBay UK Browse API plugin for OpenCode</title>
+    <meta
+      name="description"
+      content="Read-only eBay UK Browse API tools for OpenCode: structured auctions and Buy It Now search with shipping, seller feedback and item details."
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0d1117;
+        --panel: #161b22;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #58a6ff;
+        --green: #3fb950;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      main { max-width: 900px; margin: 0 auto; padding: 64px 24px 80px; }
+      .eyebrow {
+        color: var(--green);
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        font-size: 0.78rem;
+      }
+      h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; margin: 12px 0 16px; }
+      h2 { margin-top: 48px; font-size: 1.45rem; }
+      p, li { color: var(--muted); }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .lead { font-size: 1.15rem; max-width: 68ch; }
+      .actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 28px 0 8px; }
+      .button {
+        display: inline-block;
+        padding: 10px 16px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--text);
+        font-weight: 600;
+      }
+      .button.primary { background: var(--accent); border-color: var(--accent); color: #04111f; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 16px; }
+      .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+      .card h3 { margin: 0 0 6px; font-size: 1rem; }
+      .card p { margin: 0; font-size: 0.92rem; }
+      pre {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px;
+        overflow-x: auto;
+        color: var(--text);
+        font-size: 0.88rem;
+      }
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .note { border-left: 3px solid var(--green); padding: 10px 14px; background: #101b14; border-radius: 0 8px 8px 0; color: var(--muted); }
+      footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="eyebrow">OpenCode plugin &amp; CLI</div>
+      <h1>Search eBay UK properly, without scraping.</h1>
+      <p class="lead">
+        <strong>opencode-ebay-browse</strong> uses the official eBay Browse API with an OAuth application token.
+        It exposes read-only search and item-detail tools to OpenCode, plus a small command-line wrapper.
+      </p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/scotthawes/opencode-ebay-browse">View on GitHub</a>
+        <a class="button" href="https://github.com/scotthawes/opencode-ebay-browse#readme">Read the README</a>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h3>Auctions &amp; Buy It Now</h3>
+          <p>Filter by format, UK-located sellers, item price, and postage-inclusive <code>max_total</code>.</p>
+        </div>
+        <div class="card">
+          <h3>Real listing data</h3>
+          <p>Current bids, bid counts, end time, condition, location, seller feedback and cheapest shipping.</p>
+        </div>
+        <div class="card">
+          <h3>Item details</h3>
+          <p>Fetch seller description, item specifics, returns, shipping options and bids for one listing.</p>
+        </div>
+        <div class="card">
+          <h3>No secrets in the repo</h3>
+          <p>Production keys live in macOS Keychain (or env vars). Tokens are cached in memory and never logged.</p>
+        </div>
+      </div>
+
+      <h2>Install in OpenCode</h2>
+      <pre><code>git clone https://github.com/scotthawes/opencode-ebay-browse.git
+
+# ~/.config/opencode/opencode.json
+"plugins": ["/absolute/path/to/opencode-ebay-browse"]</code></pre>
+
+      <h2>Add Production keys</h2>
+      <p>Create a Production keyset at <a href="https://developer.ebay.com/my/keys">developer.ebay.com/my/keys</a>; Browse API needs no redirect URL or user token. Then run this yourself in Terminal:</p>
+      <pre><code>sh scripts/ebay-browse-auth.sh</code></pre>
+      <p class="note">Never paste your Cert ID / Client Secret into chat or a repo. The script stores it in macOS Keychain and tests the token without printing it.</p>
+
+      <h2>Tools</h2>
+      <pre><code>ebay.status()
+ebay.search({ query: "OptiPlex 7060 Micro i7", max_price: 250, max_total: 250, buying_options: "auction", sort: "endingSoonest" })
+ebay.get_item({ item_id: "v1|1234567890|0" })</code></pre>
+
+      <h2>Read-only by design</h2>
+      <p>
+        The plugin can search listings and read item details. It cannot bid, buy, or modify anything on eBay.
+        eBay Browse API returns active listings only; new listings can take 10–15 minutes to appear, and watcher
+        counts are not available.
+      </p>
+
+      <footer>
+        MIT licensed · <a href="https://github.com/scotthawes/opencode-ebay-browse">scotthawes/opencode-ebay-browse</a>
+      </footer>
+    </main>
+  </body>
+</html>

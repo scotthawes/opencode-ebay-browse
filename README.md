@@ -3,12 +3,16 @@
 Read-only eBay UK search tools for OpenCode, built on the official eBay Browse API
 (OAuth client-credentials / application token).
 
-## Install in OpenCode
+## Install
 
-Add this directory to the global plugin list in `~/.config/opencode/opencode.json`:
+```sh
+git clone https://github.com/scotthawes/opencode-ebay-browse.git
+```
+
+Add the checkout path to the global plugin list in `~/.config/opencode/opencode.json`:
 
 ```json
-"plugins": ["/Users/Scott/projects/opencode-ebay-browse"]
+"plugins": ["/absolute/path/to/opencode-ebay-browse"]
 ```
 
 This registers the `ebay` tool namespace:
@@ -23,8 +27,11 @@ This registers the `ebay` tool namespace:
 
 ## Credentials
 
-1. Sign in at <https://developer.ebay.com/my/keys> and create or select a **Production** keyset.
-2. Copy the **App ID (Client ID)** and **Cert ID (Client Secret)**. No redirect URL or user token is needed for Browse API.
+You need an approved eBay Developer Program account with a **Production** keyset.
+Browse API access uses the client-credentials grant only; no redirect URL or user token is required.
+
+1. Sign in at <https://developer.ebay.com/my/keys>.
+2. Copy the Production **App ID (Client ID)** and **Cert ID (Client Secret)**.
 3. In your own Terminal, from this repo:
 
    ```sh
@@ -61,3 +68,7 @@ Tests mock `fetch`; they never call eBay and use dummy credentials.
 - Tokens are cached in process memory until about two minutes before expiry; never logged.
 - Read-only: this plugin cannot bid, buy, or modify eBay data.
 - Default call quota is typically 5,000 calls/day per application; check your developer dashboard.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
