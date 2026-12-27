@@ -3,6 +3,11 @@
 Read-only eBay UK search tools for OpenCode, built on the official eBay Browse API
 (OAuth client-credentials / application token).
 
+> **Status:** verified end-to-end against the eBay Production Browse API (UK marketplace) on
+> 2026-12-27. Sandbox is supported for testing; Sandbox Browse API returns test data only.
+> Requires a Production keyset made active by resolving eBay's Marketplace Account Deletion
+> requirement (see Credentials / troubleshooting below).
+
 ## Install
 
 ```sh

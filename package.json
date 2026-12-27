@@ -1,15 +1,32 @@
 {
   "name": "opencode-ebay-browse",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Read-only eBay UK Browse API plugin and CLI for OpenCode",
+  "license": "MIT",
+  "homepage": "https://scotthawes.github.io/opencode-ebay-browse/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/scotthawes/opencode-ebay-browse.git"
+  },
+  "bugs": {
+    "url": "https://github.com/scotthawes/opencode-ebay-browse/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "ebay",
+    "ebay-browse-api",
+    "uk"
+  ],
   "exports": {
     ".": "./plugin.js"
   },
   "scripts": {
     "test": "bun test",
     "status": "bun scripts/ebay-browse.mjs status",
-    "auth": "sh scripts/ebay-browse-auth.sh"
+    "auth": "sh scripts/ebay-browse-auth.sh",
+    "auth:sandbox": "sh scripts/ebay-browse-auth.sh --sandbox"
   }
 }
