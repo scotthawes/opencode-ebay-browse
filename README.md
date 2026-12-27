@@ -50,6 +50,12 @@ A **Sandbox** keyset works for testing the integration, but Sandbox Browse API r
 Environment fallback: set both `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`, and optionally
 `EBAY_ENV=sandbox` to target the sandbox endpoints (`api.sandbox.ebay.com`). Never commit secrets.
 
+**Production token returns `401 invalid_client`?** For a new Production keyset this usually means the
+keyset is disabled / **Non-Compliant** on the Application Keys page until eBay's Marketplace Account
+Deletion/Closure Notifications requirement is resolved — either configure compliance or, if the app
+does not persist eBay user data, opt out ("Not persisting eBay data"). Tokens start working shortly
+after the keyset becomes active.
+
 ## CLI
 
 ```sh
