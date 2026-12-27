@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 // CLI for the eBay Browse API helper.
 // Usage:
-//   ebay-browse.mjs status
+//   ebay-browse.mjs status [--env production|sandbox]
 //   ebay-browse.mjs search "OptiPlex 7060 Micro i7" --max-price 250 --max-total 250 --auction --limit 10
 //   ebay-browse.mjs get-item "v1|1234567890|0"
+//
+// Environment defaults to EBAY_ENV (production if unset).
 
 import {
   ebaySearch,
@@ -26,7 +28,8 @@ function usage() {
     --offset N          multiple of limit
     --category ID       eBay category id (e.g. 179)
     --no-uk             do not restrict to UK-located items
-  ebay-browse.mjs get-item "<item id>"`);
+  ebay-browse.mjs get-item "<item id>"
+  Global option: --env production|sandbox  (default: EBAY_ENV or production)`);
 
   process.exit(2);
 }
@@ -54,18 +57,31 @@ function parseSearchArgs(args) {
   return input;
 }
 
+function takeEnv(args) {
+  const idx = args.indexOf("--env");
+  if (idx === -1) return undefined;
+  const value = args[idx + 1];
+  if (!value) {
+    console.error("--env requires a value: production or sandbox");
+    usage();
+  }
+  args.splice(idx, 2);
+  return value;
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!command || command === "--help" || command === "-h") usage();
+  const env = takeEnv(args);
 
   let result;
   if (command === "status") {
-    result = await ebayStatus();
+    result = await ebayStatus({ env });
   } else if (command === "search") {
-    result = await ebaySearch(parseSearchArgs(args));
+    result = await ebaySearch(parseSearchArgs(args), { env });
   } else if (command === "get-item") {
     if (!args[0]) usage();
-    result = await ebayGetItem(args[0]);
+    result = await ebayGetItem(args[0], { env });
   } else {
     usage();
   }

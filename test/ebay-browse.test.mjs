@@ -3,6 +3,7 @@ import { ebaySearch, ebayGetItem, ebayStatus } from "../lib/ebay-browse.mjs";
 
 process.env.EBAY_CLIENT_ID = "dummy-client";
 process.env.EBAY_CLIENT_SECRET = "dummy-secret";
+process.env.EBAY_ENV = "production";
 
 const calls = [];
 
@@ -80,9 +81,12 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 test("status, search normalization and item lookup", async () => {
+  calls.length = 0;
   const status = await ebayStatus();
   expect(status.ok).toBe(true);
+  expect(status.environment).toBe("production");
   expect(status.credentialsSource).toBe("environment");
+  expect(status.apiBase).toBe("https://api.ebay.com/buy/browse/v1");
   expect(status.tokenExpiresInSeconds).toBeGreaterThan(0);
 
   const search = await ebaySearch({
@@ -108,4 +112,30 @@ test("status, search normalization and item lookup", async () => {
   // One token request was cached for the search and item calls.
   expect(calls.filter((call) => call.url.includes("/oauth2/token"))).toHaveLength(1);
   expect(calls.filter((call) => call.url.includes("/item_summary/search"))).toHaveLength(1);
+});
+
+test("sandbox environment targets sandbox endpoints", async () => {
+  calls.length = 0;
+  const status = await ebayStatus({ env: "sandbox" });
+  expect(status.ok).toBe(true);
+  expect(status.environment).toBe("sandbox");
+  expect(status.apiBase).toBe("https://api.sandbox.ebay.com/buy/browse/v1");
+  expect(status.credentialsSource).toBe("environment");
+
+  const search = await ebaySearch(
+    { query: "mini pc", limit: 10, max_total: 250 },
+    { env: "sandbox" },
+  );
+  expect(search.environment).toBe("sandbox");
+  expect(search.returned).toBe(1);
+
+  const tokenCalls = calls.filter((call) => call.url.includes("/oauth2/token"));
+  expect(tokenCalls).toHaveLength(1);
+  expect(tokenCalls[0].url).toBe("https://api.sandbox.ebay.com/identity/v1/oauth2/token");
+  const apiCalls = calls.filter((call) => call.url.includes("/item_summary/search"));
+  expect(apiCalls).toHaveLength(1);
+  expect(apiCalls[0].url.startsWith("https://api.sandbox.ebay.com/buy/browse/v1/")).toBe(true);
+
+  // The production token was cached earlier; sandbox must not reuse it.
+  await expect(ebayStatus({ env: "staging" })).rejects.toThrow(/env must be one of/);
 });

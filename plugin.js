@@ -19,12 +19,22 @@ export default {
           "Check that eBay Browse API credentials are configured and a client-credentials token can be obtained. Prints no secrets.",
         input: {
           type: "object",
-          properties: {},
+          properties: {
+            env: {
+              type: "string",
+              enum: ["production", "sandbox"],
+              description: "eBay environment. Default: EBAY_ENV or production.",
+            },
+          },
           additionalProperties: false,
         },
         options: { namespace: "ebay", codemode: true },
-        execute: async (_input, context) => ({
-          content: JSON.stringify(await ebayStatus({ signal: context?.signal }), null, 2),
+        execute: async (input, context) => ({
+          content: JSON.stringify(
+            await ebayStatus({ env: input?.env, signal: context?.signal }),
+            null,
+            2,
+          ),
         }),
       });
 
@@ -36,6 +46,11 @@ export default {
           type: "object",
           properties: {
             query: { type: "string", description: "eBay search keywords." },
+            env: {
+              type: "string",
+              enum: ["production", "sandbox"],
+              description: "eBay environment. Default: EBAY_ENV or production.",
+            },
             min_price: {
               type: "number",
               description: "Minimum item price in GBP (excludes postage).",
@@ -84,7 +99,11 @@ export default {
         },
         options: { namespace: "ebay", codemode: true },
         execute: async (input, context) => ({
-          content: JSON.stringify(await ebaySearch(input, { signal: context?.signal }), null, 2),
+          content: JSON.stringify(
+            await ebaySearch(input, { env: input.env, signal: context?.signal }),
+            null,
+            2,
+          ),
         }),
       });
 
@@ -99,6 +118,11 @@ export default {
               type: "string",
               description: "eBay Browse API item id, e.g. v1|1234567890|0.",
             },
+            env: {
+              type: "string",
+              enum: ["production", "sandbox"],
+              description: "eBay environment. Default: EBAY_ENV or production.",
+            },
           },
           required: ["item_id"],
           additionalProperties: false,
@@ -106,7 +130,7 @@ export default {
         options: { namespace: "ebay", codemode: true },
         execute: async (input, context) => ({
           content: JSON.stringify(
-            await ebayGetItem(input.item_id, { signal: context?.signal }),
+            await ebayGetItem(input.item_id, { env: input.env, signal: context?.signal }),
             null,
             2,
           ),

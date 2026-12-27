@@ -97,7 +97,7 @@
         </div>
         <div class="card">
           <h3>No secrets in the repo</h3>
-          <p>Production keys live in macOS Keychain (or env vars). Tokens are cached in memory and never logged.</p>
+          <p>Production and Sandbox keys live in macOS Keychain (or env vars). Tokens are cached in memory and never logged.</p>
         </div>
       </div>
 
@@ -111,6 +111,9 @@
       <p>Create a Production keyset at <a href="https://developer.ebay.com/my/keys">developer.ebay.com/my/keys</a>; Browse API needs no redirect URL or user token. Then run this yourself in Terminal:</p>
       <pre><code>sh scripts/ebay-browse-auth.sh</code></pre>
       <p class="note">Never paste your Cert ID / Client Secret into chat or a repo. The script stores it in macOS Keychain and tests the token without printing it.</p>
+      <p>Testing before Production approval? A <strong>Sandbox</strong> keyset works too — but the Sandbox Browse API returns test/synthetic data, not live UK listings:</p>
+      <pre><code>sh scripts/ebay-browse-auth.sh --sandbox
+bun scripts/ebay-browse.mjs status --env sandbox</code></pre>
 
       <h2>Tools</h2>
       <pre><code>ebay.status()
