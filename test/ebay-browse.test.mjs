@@ -12,6 +12,7 @@ process.env.EBAY_ENV = "production";
 
 const calls = [];
 let tokenDelayMs = 0;
+let badJsonSearch = false;
 
 globalThis.fetch = async (url, init = {}) => {
   const target = String(url);
@@ -32,6 +33,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
 
   if (target.includes("/item_summary/search")) {
+    if (badJsonSearch) return new Response("<html>not json</html>", { status: 200 });
     expect(init.headers["X-EBAY-C-MARKETPLACE-ID"]).toBe("EBAY_GB");
     expect(target).toContain("itemLocationCountry%3AGB");
     return new Response(
@@ -208,4 +210,52 @@ test("invalid search inputs are rejected, not silently ignored", async () => {
   await expect(ebaySearch({ query: "x", limit: 10, offset: 5.5 })).rejects.toThrow(
     /offset must be an integer/,
   );
+});
+
+test("non-JSON 2xx response throws instead of returning empty results", async () => {
+  badJsonSearch = true;
+  try {
+    await expect(ebaySearch({ query: "mini pc", limit: 10 })).rejects.toThrow(/invalid JSON/i);
+  } finally {
+    badJsonSearch = false;
+  }
+});
+
+test("rotating the client secret invalidates the cached token", async () => {
+  const prevSecret = process.env.EBAY_CLIENT_SECRET;
+  process.env.EBAY_CLIENT_ID = "dummy-client";
+  process.env.EBAY_CLIENT_SECRET = prevSecret;
+  await ebayStatus(); // warm cache for dummy-client + original secret
+  calls.length = 0;
+  process.env.EBAY_CLIENT_SECRET = "rotated-secret";
+  try {
+    await ebayStatus();
+    expect(calls.filter((c) => c.url.includes("/oauth2/token"))).toHaveLength(1);
+  } finally {
+    process.env.EBAY_CLIENT_SECRET = prevSecret;
+  }
+});
+
+test("CLI rejects surplus args, duplicate --env, and supports --env=<value>", async () => {
+  const run = (args) =>
+    Bun.spawnSync([process.execPath, "scripts/ebay-browse.mjs", ...args], {
+      cwd: import.meta.dir + "/..",
+      env: { ...process.env, EBAY_CLIENT_ID: "dummy", EBAY_CLIENT_SECRET: "dummy" },
+    });
+  const surplus = run(["status", "junk"]);
+  expect(surplus.exitCode).toBe(2);
+  expect(surplus.stderr.toString()).toMatch(/Usage:/);
+  const surplusItem = run(["get-item", "v1|1|0", "extra"]);
+  expect(surplusItem.exitCode).toBe(2);
+  const dupEnv = run(["status", "--env", "sandbox", "--env", "production"]);
+  expect(dupEnv.exitCode).toBe(2);
+  const dupEnvEq = run(["status", "--env=sandbox", "--env=production"]);
+  expect(dupEnvEq.exitCode).toBe(2);
+  // --env=<value> is parsed (invalid value reaches env validation, exit 1, no network)
+  const eqForm = run(["status", "--env=staging"]);
+  expect(eqForm.exitCode).toBe(1);
+  expect(eqForm.stderr.toString()).toMatch(/env must be one of/);
+  // missing option value is a usage error, not a silent unfiltered search
+  const missingVal = run(["search", "x", "--max-price"]);
+  expect(missingVal.exitCode).toBe(2);
 });
