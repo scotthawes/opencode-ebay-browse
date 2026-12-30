@@ -15,6 +15,8 @@ let tokenDelayMs = 0;
 let badJsonSearch = false;
 let searchOverride = null; // {status, body}
 let tokenOverride = null; // {status, body}
+let browse401Mode = null; // "once" | "always" — stateful 401 stub for retry-path tests
+let browse401Count = 0;
 
 globalThis.fetch = async (url, init = {}) => {
   const target = String(url);
@@ -36,6 +38,12 @@ globalThis.fetch = async (url, init = {}) => {
   }
 
   if (target.includes("/item_summary/search")) {
+    if (browse401Mode === "always" || (browse401Mode === "once" && browse401Count++ === 0)) {
+      return new Response(
+        JSON.stringify({ errors: [{ message: "Invalid access token (revoked)" }] }),
+        { status: 401 },
+      );
+    }
     if (searchOverride) return new Response(searchOverride.body, { status: searchOverride.status });
     if (badJsonSearch) return new Response("<html>not json</html>", { status: 200 });
     expect(init.headers["X-EBAY-C-MARKETPLACE-ID"]).toBe("EBAY_GB");
@@ -322,6 +330,40 @@ test("validation rejects before any fetch (query/sort/pagination/item_id)", asyn
     /offset must be a multiple of limit/,
   );
   await expect(ebayGetItem("")).rejects.toThrow(/item_id is required/);
+});
+
+test("401 once: token refreshed and request retried successfully", async () => {
+  const prevId = process.env.EBAY_CLIENT_ID;
+  process.env.EBAY_CLIENT_ID = "issue5-once-client";
+  calls.length = 0;
+  browse401Mode = "once";
+  browse401Count = 0;
+  try {
+    const search = await ebaySearch({ query: "mini pc", limit: 10 });
+    expect(search.returned).toBe(2);
+    expect(calls.filter((c) => c.url.includes("/oauth2/token"))).toHaveLength(2);
+    expect(calls.filter((c) => c.url.includes("/item_summary/search"))).toHaveLength(2);
+  } finally {
+    browse401Mode = null;
+    process.env.EBAY_CLIENT_ID = prevId;
+  }
+});
+
+test("persistent 401: rejects with server detail, bounded retries", async () => {
+  const prevId = process.env.EBAY_CLIENT_ID;
+  process.env.EBAY_CLIENT_ID = "issue5-always-client";
+  calls.length = 0;
+  browse401Mode = "always";
+  try {
+    await expect(ebaySearch({ query: "mini pc", limit: 10 })).rejects.toThrow(
+      /401.*Invalid access token \(revoked\)/,
+    );
+    expect(calls.filter((c) => c.url.includes("/oauth2/token"))).toHaveLength(2);
+    expect(calls.filter((c) => c.url.includes("/item_summary/search"))).toHaveLength(2);
+  } finally {
+    browse401Mode = null;
+    process.env.EBAY_CLIENT_ID = prevId;
+  }
 });
 
 test("CLI argv edge cases are usage errors (exit 2)", async () => {
