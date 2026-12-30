@@ -1,11 +1,17 @@
 import { test, expect } from "bun:test";
-import { ebaySearch, ebayGetItem, ebayStatus } from "../lib/ebay-browse.mjs";
+import {
+  ebaySearch,
+  ebayGetItem,
+  ebayStatus,
+  credentialStatus,
+} from "../lib/ebay-browse.mjs";
 
 process.env.EBAY_CLIENT_ID = "dummy-client";
 process.env.EBAY_CLIENT_SECRET = "dummy-secret";
 process.env.EBAY_ENV = "production";
 
 const calls = [];
+let tokenDelayMs = 0;
 
 globalThis.fetch = async (url, init = {}) => {
   const target = String(url);
@@ -16,6 +22,7 @@ globalThis.fetch = async (url, init = {}) => {
   });
 
   if (target.includes("/identity/v1/oauth2/token")) {
+    if (tokenDelayMs) await new Promise((r) => setTimeout(r, tokenDelayMs));
     expect(init.method).toBe("POST");
     expect(String(init.headers.Authorization)).toMatch(/^Basic /);
     expect(String(init.body)).toContain("grant_type=client_credentials");
@@ -56,6 +63,7 @@ globalThis.fetch = async (url, init = {}) => {
             ],
             buyingOptions: ["FIXED_PRICE"],
             itemEndDate: null,
+            bidCount: null,
             condition: "Used",
           },
         ],
@@ -138,4 +146,66 @@ test("sandbox environment targets sandbox endpoints", async () => {
 
   // The production token was cached earlier; sandbox must not reuse it.
   await expect(ebayStatus({ env: "staging" })).rejects.toThrow(/env must be one of/);
+});
+
+test("missing bidCount normalizes to null, not 0", async () => {
+  const search = await ebaySearch({ query: "mini pc", limit: 10 });
+  expect(search.items[1].bidCount).toBeNull();
+  expect(search.items[0].bidCount).toBe(4);
+});
+
+test("concurrent token requests share one in-flight POST", async () => {
+  const prevId = process.env.EBAY_CLIENT_ID;
+  process.env.EBAY_CLIENT_ID = "concurrent-client"; // fresh cache key
+  calls.length = 0;
+  tokenDelayMs = 50;
+  try {
+    const results = await Promise.all([ebayStatus(), ebayStatus(), ebayStatus()]);
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(calls.filter((c) => c.url.includes("/oauth2/token"))).toHaveLength(1);
+  } finally {
+    tokenDelayMs = 0;
+    process.env.EBAY_CLIENT_ID = prevId;
+  }
+});
+
+test("keychain failure is surfaced, not reported as 'not configured'", async () => {
+  const prevId = process.env.EBAY_CLIENT_ID;
+  const prevSecret = process.env.EBAY_CLIENT_SECRET;
+  delete process.env.EBAY_CLIENT_ID;
+  delete process.env.EBAY_CLIENT_SECRET;
+  try {
+    const status = credentialStatus();
+    if (process.platform === "darwin") return; // security exists; not-found is 'not configured'
+    expect(status.configured).toBe(false);
+    // On this host /usr/bin/security is absent, so the error must name the
+    // keychain/security failure rather than the blanket 'not configured' hint.
+    expect(status.error).toMatch(/keychain|security/i);
+    expect(status.error).not.toMatch(/credentials are not configured/i);
+  } finally {
+    process.env.EBAY_CLIENT_ID = prevId;
+    process.env.EBAY_CLIENT_SECRET = prevSecret;
+  }
+});
+
+test("invalid search inputs are rejected, not silently ignored", async () => {
+  await expect(ebaySearch({ query: "x", buying_options: "aucton" })).rejects.toThrow(
+    /buying_options must be one of/,
+  );
+  await expect(ebaySearch({ query: "x", min_price: "abc" })).rejects.toThrow(
+    /min_price must be a finite number >= 0/,
+  );
+  await expect(ebaySearch({ query: "x", max_price: -5 })).rejects.toThrow(
+    /max_price must be a finite number >= 0/,
+  );
+  await expect(ebaySearch({ query: "x", max_total: Number.NaN })).rejects.toThrow(
+    /max_total must be a finite number >= 0/,
+  );
+  await expect(ebaySearch({ query: "x", min_price: 300, max_price: 100 })).rejects.toThrow(
+    /min_price must be <= max_price/,
+  );
+  await expect(ebaySearch({ query: "x", limit: 2.5 })).rejects.toThrow(/limit must be an integer/);
+  await expect(ebaySearch({ query: "x", limit: 10, offset: 5.5 })).rejects.toThrow(
+    /offset must be an integer/,
+  );
 });
