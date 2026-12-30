@@ -56,6 +56,7 @@ globalThis.fetch = async (url, init = {}) => {
             ],
             buyingOptions: ["FIXED_PRICE"],
             itemEndDate: null,
+            bidCount: null,
             condition: "Used",
           },
         ],
@@ -138,4 +139,32 @@ test("sandbox environment targets sandbox endpoints", async () => {
 
   // The production token was cached earlier; sandbox must not reuse it.
   await expect(ebayStatus({ env: "staging" })).rejects.toThrow(/env must be one of/);
+});
+
+test("missing bidCount normalizes to null, not 0", async () => {
+  const search = await ebaySearch({ query: "mini pc", limit: 10 });
+  expect(search.items[1].bidCount).toBeNull();
+  expect(search.items[0].bidCount).toBe(4);
+});
+
+test("invalid search inputs are rejected, not silently ignored", async () => {
+  await expect(ebaySearch({ query: "x", buying_options: "aucton" })).rejects.toThrow(
+    /buying_options must be one of/,
+  );
+  await expect(ebaySearch({ query: "x", min_price: "abc" })).rejects.toThrow(
+    /min_price must be a finite number >= 0/,
+  );
+  await expect(ebaySearch({ query: "x", max_price: -5 })).rejects.toThrow(
+    /max_price must be a finite number >= 0/,
+  );
+  await expect(ebaySearch({ query: "x", max_total: Number.NaN })).rejects.toThrow(
+    /max_total must be a finite number >= 0/,
+  );
+  await expect(ebaySearch({ query: "x", min_price: 300, max_price: 100 })).rejects.toThrow(
+    /min_price must be <= max_price/,
+  );
+  await expect(ebaySearch({ query: "x", limit: 2.5 })).rejects.toThrow(/limit must be an integer/);
+  await expect(ebaySearch({ query: "x", limit: 10, offset: 5.5 })).rejects.toThrow(
+    /offset must be an integer/,
+  );
 });
