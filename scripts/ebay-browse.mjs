@@ -29,9 +29,18 @@ function usage() {
     --category ID       eBay category id (e.g. 179)
     --no-uk             do not restrict to UK-located items
   ebay-browse.mjs get-item "<item id>"
-  Global option: --env production|sandbox  (default: EBAY_ENV or production)`);
+  Global option: --env production|sandbox or --env=production|sandbox  (default: EBAY_ENV or production)`);
 
   process.exit(2);
+}
+
+function takeValue(args, flag) {
+  const value = args.shift();
+  if (value === undefined || value.startsWith("--")) {
+    console.error(`${flag} requires a value`);
+    usage();
+  }
+  return value;
 }
 
 function parseSearchArgs(args) {
@@ -42,13 +51,13 @@ function parseSearchArgs(args) {
     else if (arg === "--fixed") input.buying_options = "fixed";
     else if (arg === "--both") input.buying_options = "both";
     else if (arg === "--no-uk") input.uk_only = false;
-    else if (arg === "--min-price") input.min_price = Number(args.shift());
-    else if (arg === "--max-price") input.max_price = Number(args.shift());
-    else if (arg === "--max-total") input.max_total = Number(args.shift());
-    else if (arg === "--sort") input.sort = args.shift();
-    else if (arg === "--limit") input.limit = Number(args.shift());
-    else if (arg === "--offset") input.offset = Number(args.shift());
-    else if (arg === "--category") input.category_id = args.shift();
+    else if (arg === "--min-price") input.min_price = Number(takeValue(args, arg));
+    else if (arg === "--max-price") input.max_price = Number(takeValue(args, arg));
+    else if (arg === "--max-total") input.max_total = Number(takeValue(args, arg));
+    else if (arg === "--sort") input.sort = takeValue(args, arg);
+    else if (arg === "--limit") input.limit = Number(takeValue(args, arg));
+    else if (arg === "--offset") input.offset = Number(takeValue(args, arg));
+    else if (arg === "--category") input.category_id = takeValue(args, arg);
     else {
       console.error(`Unknown option: ${arg}`);
       usage();
@@ -58,14 +67,34 @@ function parseSearchArgs(args) {
 }
 
 function takeEnv(args) {
-  const idx = args.indexOf("--env");
-  if (idx === -1) return undefined;
-  const value = args[idx + 1];
-  if (!value) {
-    console.error("--env requires a value: production or sandbox");
-    usage();
+  let value;
+  for (let i = 0; i < args.length; ) {
+    if (args[i] === "--env") {
+      if (value !== undefined) {
+        console.error("Duplicate --env option");
+        usage();
+      }
+      value = args[i + 1];
+      if (!value || value.startsWith("--")) {
+        console.error("--env requires a value: production or sandbox");
+        usage();
+      }
+      args.splice(i, 2);
+    } else if (args[i].startsWith("--env=")) {
+      if (value !== undefined) {
+        console.error("Duplicate --env option");
+        usage();
+      }
+      value = args[i].slice("--env=".length);
+      if (!value) {
+        console.error("--env requires a value: production or sandbox");
+        usage();
+      }
+      args.splice(i, 1);
+    } else {
+      i += 1;
+    }
   }
-  args.splice(idx, 2);
   return value;
 }
 
@@ -76,11 +105,18 @@ async function main() {
 
   let result;
   if (command === "status") {
+    if (args.length) {
+      console.error(`Unexpected argument: ${args[0]}`);
+      usage();
+    }
     result = await ebayStatus({ env });
   } else if (command === "search") {
     result = await ebaySearch(parseSearchArgs(args), { env });
   } else if (command === "get-item") {
-    if (!args[0]) usage();
+    if (!args[0] || args.length > 1) {
+      if (args.length > 1) console.error(`Unexpected argument: ${args[1]}`);
+      usage();
+    }
     result = await ebayGetItem(args[0], { env });
   } else {
     usage();

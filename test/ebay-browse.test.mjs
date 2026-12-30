@@ -12,6 +12,9 @@ process.env.EBAY_ENV = "production";
 
 const calls = [];
 let tokenDelayMs = 0;
+let badJsonSearch = false;
+let searchOverride = null; // {status, body}
+let tokenOverride = null; // {status, body}
 
 globalThis.fetch = async (url, init = {}) => {
   const target = String(url);
@@ -22,6 +25,7 @@ globalThis.fetch = async (url, init = {}) => {
   });
 
   if (target.includes("/identity/v1/oauth2/token")) {
+    if (tokenOverride) return new Response(tokenOverride.body, { status: tokenOverride.status });
     if (tokenDelayMs) await new Promise((r) => setTimeout(r, tokenDelayMs));
     expect(init.method).toBe("POST");
     expect(String(init.headers.Authorization)).toMatch(/^Basic /);
@@ -32,6 +36,8 @@ globalThis.fetch = async (url, init = {}) => {
   }
 
   if (target.includes("/item_summary/search")) {
+    if (searchOverride) return new Response(searchOverride.body, { status: searchOverride.status });
+    if (badJsonSearch) return new Response("<html>not json</html>", { status: 200 });
     expect(init.headers["X-EBAY-C-MARKETPLACE-ID"]).toBe("EBAY_GB");
     expect(target).toContain("itemLocationCountry%3AGB");
     return new Response(
@@ -73,6 +79,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
 
   if (target.includes("/item/")) {
+    if (searchOverride) return new Response(searchOverride.body, { status: searchOverride.status });
     return new Response(
       JSON.stringify({
         itemId: "v1|111|0",
@@ -207,5 +214,145 @@ test("invalid search inputs are rejected, not silently ignored", async () => {
   await expect(ebaySearch({ query: "x", limit: 2.5 })).rejects.toThrow(/limit must be an integer/);
   await expect(ebaySearch({ query: "x", limit: 10, offset: 5.5 })).rejects.toThrow(
     /offset must be an integer/,
+  );
+});
+
+test("non-JSON 2xx response throws instead of returning empty results", async () => {
+  badJsonSearch = true;
+  try {
+    await expect(ebaySearch({ query: "mini pc", limit: 10 })).rejects.toThrow(/invalid JSON/i);
+  } finally {
+    badJsonSearch = false;
+  }
+});
+
+test("rotating the client secret invalidates the cached token", async () => {
+  const prevSecret = process.env.EBAY_CLIENT_SECRET;
+  process.env.EBAY_CLIENT_ID = "dummy-client";
+  process.env.EBAY_CLIENT_SECRET = prevSecret;
+  await ebayStatus(); // warm cache for dummy-client + original secret
+  calls.length = 0;
+  process.env.EBAY_CLIENT_SECRET = "rotated-secret";
+  try {
+    await ebayStatus();
+    expect(calls.filter((c) => c.url.includes("/oauth2/token"))).toHaveLength(1);
+  } finally {
+    process.env.EBAY_CLIENT_SECRET = prevSecret;
+  }
+});
+
+test("CLI rejects surplus args, duplicate --env, and supports --env=<value>", async () => {
+  const run = (args) =>
+    Bun.spawnSync([process.execPath, "scripts/ebay-browse.mjs", ...args], {
+      cwd: import.meta.dir + "/..",
+      env: { ...process.env, EBAY_CLIENT_ID: "dummy", EBAY_CLIENT_SECRET: "dummy" },
+    });
+  const surplus = run(["status", "junk"]);
+  expect(surplus.exitCode).toBe(2);
+  expect(surplus.stderr.toString()).toMatch(/Usage:/);
+  const surplusItem = run(["get-item", "v1|1|0", "extra"]);
+  expect(surplusItem.exitCode).toBe(2);
+  const dupEnv = run(["status", "--env", "sandbox", "--env", "production"]);
+  expect(dupEnv.exitCode).toBe(2);
+  const dupEnvEq = run(["status", "--env=sandbox", "--env=production"]);
+  expect(dupEnvEq.exitCode).toBe(2);
+  // --env=<value> is parsed (invalid value reaches env validation, exit 1, no network)
+  const eqForm = run(["status", "--env=staging"]);
+  expect(eqForm.exitCode).toBe(1);
+  expect(eqForm.stderr.toString()).toMatch(/env must be one of/);
+  // missing option value is a usage error, not a silent unfiltered search
+  const missingVal = run(["search", "x", "--max-price"]);
+  expect(missingVal.exitCode).toBe(2);
+});
+
+test("non-JSON variants: 201, get-item, 500 detail, token errors, empty 200", async () => {
+  calls.length = 0;
+  searchOverride = { status: 201, body: "not json" };
+  await expect(ebaySearch({ query: "x", limit: 10 })).rejects.toThrow(
+    /returned invalid JSON \(201\)/,
+  );
+  expect(calls.filter((c) => c.url.includes("/item_summary/search"))).toHaveLength(1);
+
+  await expect(ebayGetItem("v1|1|0")).rejects.toThrow(/returned invalid JSON \(201\)/);
+
+  searchOverride = { status: 500, body: "not json at all" };
+  await expect(ebaySearch({ query: "x", limit: 10 })).rejects.toThrow(
+    /request failed \(500\): not json at all/,
+  );
+  searchOverride = null;
+
+  const prevId = process.env.EBAY_CLIENT_ID;
+  process.env.EBAY_CLIENT_ID = "token-err-client";
+  tokenOverride = { status: 200, body: "not json" };
+  await expect(ebayStatus()).rejects.toThrow(/eBay OAuth returned invalid JSON/);
+  tokenOverride = { status: 200, body: JSON.stringify({ expires_in: 7200 }) };
+  await expect(ebayStatus()).rejects.toThrow(/did not include an access token/);
+  tokenOverride = null;
+  process.env.EBAY_CLIENT_ID = prevId;
+
+  searchOverride = { status: 200, body: "" };
+  const empty = await ebaySearch({ query: "x", limit: 10 });
+  expect(empty.apiReturned).toBe(0);
+  expect(empty.returned).toBe(0);
+  searchOverride = null;
+});
+
+test("validation rejects before any fetch (query/sort/pagination/item_id)", async () => {
+  const cases = [
+    () => ebaySearch({ query: "" }),
+    () => ebaySearch({ query: "   " }),
+    () => ebaySearch({}),
+    () => ebaySearch({ query: "x", sort: "cheapest" }),
+    () => ebaySearch({ query: "x", limit: 10, offset: 15 }),
+    () => ebaySearch({ query: "x", limit: "abc" }),
+    () => ebaySearch({ query: "x", min_price: Infinity }),
+    () => ebayGetItem(""),
+    () => ebayGetItem("   "),
+    () => ebayGetItem(),
+  ];
+  for (const runCase of cases) {
+    calls.length = 0;
+    await expect(runCase()).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  }
+  await expect(ebaySearch({ query: "x", sort: "cheapest" })).rejects.toThrow(
+    /sort must be one of/,
+  );
+  await expect(ebaySearch({ query: "x", limit: 10, offset: 15 })).rejects.toThrow(
+    /offset must be a multiple of limit/,
+  );
+  await expect(ebayGetItem("")).rejects.toThrow(/item_id is required/);
+});
+
+test("CLI argv edge cases are usage errors (exit 2)", async () => {
+  const run = (args) =>
+    Bun.spawnSync([process.execPath, "scripts/ebay-browse.mjs", ...args], {
+      cwd: import.meta.dir + "/..",
+      env: { ...process.env, EBAY_CLIENT_ID: "dummy", EBAY_CLIENT_SECRET: "dummy" },
+    });
+  const cases = [
+    ["status", "--env"],
+    ["status", "--env="],
+    ["status", "--env", "--auction"],
+    ["status", "--env", "sandbox", "--env=production"],
+    ["search", "x", "--limit"],
+    ["search", "x", "--sort", "--limit", "5"],
+    ["search", "x", "extra-positional"],
+    ["search", "x", "--bogus"],
+    ["get-item"],
+    ["status", "--env", "sandbox", "junk"],
+    ["--env", "sandbox", "status"],
+  ];
+  for (const args of cases) {
+    const res = run(args);
+    expect([args.join(" "), res.exitCode]).toEqual([args.join(" "), 2]);
+    expect(res.stderr.toString()).toMatch(/Usage:/);
+  }
+  expect(run(["status", "--env"]).stderr.toString()).toMatch(/--env requires a value/);
+  expect(run(["status", "--env", "sandbox", "--env=production"]).stderr.toString()).toMatch(
+    /Duplicate --env/,
+  );
+  expect(run(["search", "x", "extra-positional"]).stderr.toString()).toMatch(
+    /Unknown option: extra-positional/,
   );
 });
